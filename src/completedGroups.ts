@@ -193,6 +193,18 @@ export function visibleTasksForGroup(
   return visible.sort(compareVisible);
 }
 
+/**
+ * 批量归档的目标 id：仅取未归档项（`archived` 非字符串），保持入参顺序。
+ * 来源清单组头与时间档标签共用同一口径；入参已按视图可见性筛选。
+ */
+export function archivableTaskIds(
+  entries: readonly CompletedEntry[],
+): string[] {
+  return entries
+    .filter((entry) => !isArchived(entry))
+    .map((entry) => entry.task.id);
+}
+
 /** 一个来源清单内的单个时间档位。 */
 export type BucketedTimeGroup = {
   bucket: TimeBucket;

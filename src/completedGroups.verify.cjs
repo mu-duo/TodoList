@@ -5,7 +5,7 @@
  * 覆盖：组顺序（跟随清单）、空组过滤、单来源、组内 completed 倒序、缺失回退文件顺序（稳定）、
  *       归属未知清单的条目丢弃、折叠集合解析清洗、失效键过滤、切换计算（空集合 → null）、集合等价；
  *       时间档位边界（今天 / 昨天 / 第 7 天 / 第 8 天 / 未来）、缺失 / 非法时间戳、归档可见性与沉底、
- *       空档位 / 空组省略、计数（组头与总数）。
+ *       空档位 / 空组省略、计数（组头与总数）、批量归档目标 id 提取（仅未归档）。
  * 说明：本文件不是构建产物的一部分（未被任何模块 import；tsc 不包含 .cjs）。
  */
 const path = require("path");
@@ -307,6 +307,41 @@ ok("visibleTasksForGroup：归档沉底，隐藏时仅未归档", () => {
     m.visibleTasksForGroup(tasks, false).map((e) => e.task.id),
     ["plain-new", "plain-old"],
   );
+});
+
+// 23. archivableTaskIds：只取未归档项，保持入参顺序；空串 / 时间戳都算已归档
+ok("archivableTaskIds：仅未归档项，含空串归档与无归档边界", () => {
+  const tasks = [
+    entry("a.md", "plain", "2026-10-08T12:00"),
+    entry("a.md", "arch-ts", "2026-10-08T11:00", "2026-10-08T12:30"),
+    entry("a.md", "arch-empty", "2026-10-08T10:00", ""),
+    entry("a.md", "plain-null", "2026-10-08T09:00", null),
+  ];
+  assert.deepStrictEqual(m.archivableTaskIds(tasks), ["plain", "plain-null"]);
+  assert.deepStrictEqual(m.archivableTaskIds([]), []);
+  assert.deepStrictEqual(
+    m.archivableTaskIds([entry("a.md", "only-arch", "2026-10-08T12:00", "x")]),
+    [],
+  );
+});
+
+// 24. 时间档菜单口径：开启显示归档时，只归档该档内未归档项，且不跨档 / 不跨清单
+ok("archivableTaskIds × bucketCompletedGroups：按源清单 × 时间段取未归档", () => {
+  const groups = m.buildCompletedGroups(LISTS, [
+    entry("a.md", "a-today-plain", "2026-10-08T09:00"),
+    entry("a.md", "a-today-arch", "2026-10-08T10:00", "2026-10-08T11:00"),
+    entry("a.md", "a-old-plain", "2026-09-01T09:00"),
+    entry("b.md", "b-today-plain", "2026-10-08T09:00"),
+  ]);
+  const shown = m.bucketCompletedGroups(groups, true, NOW);
+  const aToday = shown
+    .find((g) => g.listFile === "a.md")
+    .buckets.find((b) => b.bucket === "today");
+  const aOlder = shown
+    .find((g) => g.listFile === "a.md")
+    .buckets.find((b) => b.bucket === "older");
+  assert.deepStrictEqual(m.archivableTaskIds(aToday.tasks), ["a-today-plain"]);
+  assert.deepStrictEqual(m.archivableTaskIds(aOlder.tasks), ["a-old-plain"]);
 });
 
 console.log("\n" + pass + " assertions passed");

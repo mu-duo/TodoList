@@ -60,11 +60,13 @@ import {
 } from "./appBar";
 import {
   activeCollapsedFiles,
+  archivableTaskIds,
   bucketCompletedGroups,
   buildCompletedGroups,
   nextCollapsed,
   sameCollapsed,
   totalVisibleCompleted,
+  type TimeBucket,
 } from "./completedGroups";
 import {
   DEFAULT_DETAIL_COLLAPSED,
@@ -363,6 +365,13 @@ function App() {
   // 「已完成」来源清单组头的右键菜单位置（与侧栏清单菜单相互独立）
   const [completedGroupMenu, setCompletedGroupMenu] = useState<{
     listFile: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  // 「已完成」时间档标签的右键菜单位置（源清单 × 时间段，与组头菜单互斥）
+  const [completedBucketMenu, setCompletedBucketMenu] = useState<{
+    listFile: string;
+    bucket: TimeBucket;
     x: number;
     y: number;
   } | null>(null);
@@ -1150,6 +1159,7 @@ function App() {
     event.stopPropagation();
     setMenu(null);
     setCompletedGroupMenu(null);
+    setCompletedBucketMenu(null);
     setTaskMenu({
       listFile: entry.listFile,
       taskId: entry.task.id,
@@ -2696,6 +2706,7 @@ function App() {
     event.preventDefault();
     event.stopPropagation();
     setCompletedGroupMenu(null);
+    setCompletedBucketMenu(null);
     setMenu({ file: list.file, x: event.clientX, y: event.clientY });
   }
 
@@ -2704,8 +2715,28 @@ function App() {
     event.preventDefault();
     event.stopPropagation();
     setMenu(null);
+    setCompletedBucketMenu(null);
     setCompletedGroupMenu({
       listFile,
+      x: event.clientX,
+      y: event.clientY,
+    });
+  }
+
+  // 「已完成」时间标签右键：按「源清单 × 时间段」批量归档（左键行为不变，仍为无操作）
+  function openCompletedBucketMenu(
+    event: MouseEvent,
+    listFile: string,
+    bucket: TimeBucket,
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    setMenu(null);
+    setCompletedGroupMenu(null);
+    setTaskMenu(null);
+    setCompletedBucketMenu({
+      listFile,
+      bucket,
       x: event.clientX,
       y: event.clientY,
     });
@@ -3590,10 +3621,9 @@ function App() {
     : null;
   // 取该组内「已完成且未归档」的任务 id（组内只有可见项，归档项须再过滤）
   const completedGroupArchivableIds = completedGroupMenuTarget
-    ? completedGroupMenuTarget.buckets
-        .flatMap((bucket) => bucket.tasks)
-        .filter((entry) => typeof entry.task.archived !== "string")
-        .map((entry) => entry.task.id)
+    ? archivableTaskIds(
+        completedGroupMenuTarget.buckets.flatMap((bucket) => bucket.tasks),
+      )
     : [];
   const completedGroupMenuItems: MenuItem[] = completedGroupMenuTarget
     ? [
@@ -3609,6 +3639,31 @@ function App() {
         },
       ]
     : [];
+
+  // 「已完成」视图：时间档标签的右键菜单（唯一项＝批量归档该源清单该时间段的未归档任务）
+  const completedBucketMenuTarget = completedBucketMenu
+    ? completedBucketedGroups
+        .find((g) => g.listFile === completedBucketMenu.listFile)
+        ?.buckets.find((b) => b.bucket === completedBucketMenu.bucket) ?? null
+    : null;
+  const completedBucketArchivableIds = completedBucketMenuTarget
+    ? archivableTaskIds(completedBucketMenuTarget.tasks)
+    : [];
+  const completedBucketMenuItems: MenuItem[] =
+    completedBucketMenu && completedBucketMenuTarget
+      ? [
+          {
+            key: "archive-bucket-done",
+            label: "归档该时间段的已完成任务",
+            disabled: completedBucketArchivableIds.length === 0,
+            onSelect: () =>
+              void archiveTasks(
+                completedBucketMenu.listFile,
+                completedBucketArchivableIds,
+              ),
+          },
+        ]
+      : [];
 
   const taskMenuEntry = taskMenu
     ? entryById.get(taskMenu.taskId) ?? null
@@ -4153,7 +4208,16 @@ function App() {
                                       className="completed-bucket"
                                       key={bucket.bucket}
                                     >
-                                      <h3 className="completed-bucket-label">
+                                      <h3
+                                        className="completed-bucket-label"
+                                        onContextMenu={(e) =>
+                                          openCompletedBucketMenu(
+                                            e,
+                                            group.listFile,
+                                            bucket.bucket,
+                                          )
+                                        }
+                                      >
                                         {bucket.label}
                                       </h3>
                                       <SortableList
@@ -4315,6 +4379,15 @@ function App() {
           y={completedGroupMenu.y}
           items={completedGroupMenuItems}
           onClose={() => setCompletedGroupMenu(null)}
+        />
+      )}
+
+      {completedBucketMenu && completedBucketMenuTarget && (
+        <ContextMenu
+          x={completedBucketMenu.x}
+          y={completedBucketMenu.y}
+          items={completedBucketMenuItems}
+          onClose={() => setCompletedBucketMenu(null)}
         />
       )}
 
